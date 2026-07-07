@@ -79,92 +79,112 @@ export const createOrder = async (req: Request, res: Response) => {
     return error(res, '用户不存在', 404)
   }
 
-  let totalAmount = 0
-  let discountAmount = 0
+  const orderNo = `ORD${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
 
-  for (const item of items) {
-    const sku = await prisma.productSKU.findUnique({ where: { id: Number(item.skuId) } })
-    if (!sku) {
-      return error(res, `SKU ${item.skuId} 不存在`, 404)
-    }
-    if (!sku.status) {
-      return error(res, `SKU ${item.skuId} 已下架`, 400)
-    }
-    if (sku.stock < item.quantity) {
-      return error(res, `SKU ${item.skuId} 库存不足`, 400)
-    }
-    totalAmount += Number(sku.price) * item.quantity
-  }
+  try {
+    const order = await prisma.$transaction(async (tx) => {
+      let totalAmount = 0
+      let discountAmount = 0
+      const skuInfos: { id: number; productId: number; name: string; skuName: string; price: number; quantity: number }[] = []
 
-  if (couponUserId) {
-    const couponUser = await prisma.couponUser.findUnique({
-      where: { id: Number(couponUserId) },
-      include: { coupon: true }
-    })
-    if (couponUser && couponUser.status === 'UNUSED') {
-      const coupon = couponUser.coupon
-      const now = new Date()
-      if (now >= coupon.startTime && now <= coupon.endTime) {
-        if (totalAmount >= Number(coupon.minAmount)) {
-          if (coupon.type === 'FIXED') {
-            discountAmount = Math.min(Number(coupon.value), totalAmount)
-          } else {
-            discountAmount = totalAmount * Number(coupon.value) / 100
+      for (const item of items) {
+        const sku = await tx.productSKU.findUnique({
+          where: { id: Number(item.skuId) },
+          include: { product: true }
+        })
+        if (!sku) {
+          throw new Error(`SKU ${item.skuId} 不存在`)
+        }
+        if (!sku.status) {
+          throw new Error(`SKU ${item.skuId} 已下架`)
+        }
+
+        const updateResult = await tx.productSKU.updateMany({
+          where: { id: Number(item.skuId), stock: { gte: item.quantity } },
+          data: { stock: { decrement: item.quantity } }
+        })
+
+        if (updateResult.count === 0) {
+          throw new Error(`SKU ${item.skuId} 库存不足`)
+        }
+
+        totalAmount += Number(sku.price) * item.quantity
+        skuInfos.push({
+          id: sku.id,
+          productId: sku.productId,
+          name: sku.product.name,
+          skuName: sku.name,
+          price: Number(sku.price),
+          quantity: item.quantity
+        })
+      }
+
+      if (couponUserId) {
+        const couponUser = await tx.couponUser.findUnique({
+          where: { id: Number(couponUserId) },
+          include: { coupon: true }
+        })
+        if (couponUser && couponUser.status === 'UNUSED') {
+          const coupon = couponUser.coupon
+          const now = new Date()
+          if (now >= coupon.startTime && now <= coupon.endTime) {
+            if (totalAmount >= Number(coupon.minAmount)) {
+              if (coupon.type === 'FIXED') {
+                discountAmount = Math.min(Number(coupon.value), totalAmount)
+              } else {
+                discountAmount = totalAmount * Number(coupon.value) / 100
+              }
+            }
           }
         }
       }
-    }
-  }
 
-  const payAmount = totalAmount - discountAmount
-  const orderNo = `ORD${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+      const payAmount = totalAmount - discountAmount
 
-  const order = await prisma.$transaction(async (tx) => {
-    const newOrder = await tx.order.create({
-      data: {
-        orderNo,
-        userId: Number(userId),
-        totalAmount,
-        discountAmount,
-        payAmount,
-        address: typeof address === 'string' ? JSON.parse(address) : address,
-        remark
-      }
-    })
-
-    for (const item of items) {
-      const sku = await tx.productSKU.findUnique({ 
-        where: { id: Number(item.skuId) },
-        include: { product: true }
-      })
-      await tx.orderItem.create({
+      const newOrder = await tx.order.create({
         data: {
-          orderId: newOrder.id,
-          skuId: Number(item.skuId),
-          productId: sku!.productId,
-          name: sku!.product.name,
-          skuName: sku!.name,
-          price: sku!.price,
-          quantity: item.quantity
+          orderNo,
+          userId: Number(userId),
+          totalAmount,
+          discountAmount,
+          payAmount,
+          address: typeof address === 'string' ? JSON.parse(address) : address,
+          remark
         }
       })
-    }
 
-    if (couponUserId && discountAmount > 0) {
-      await tx.couponUser.update({
-        where: { id: Number(couponUserId) },
-        data: { status: 'USED', orderId: newOrder.id, usedTime: new Date() }
-      })
-      await tx.coupon.update({
-        where: { id: Number((await tx.couponUser.findUnique({ where: { id: Number(couponUserId) } }))?.couponId) },
-        data: { usedCount: { increment: 1 } }
-      })
-    }
+      for (const skuInfo of skuInfos) {
+        await tx.orderItem.create({
+          data: {
+            orderId: newOrder.id,
+            skuId: skuInfo.id,
+            productId: skuInfo.productId,
+            name: skuInfo.name,
+            skuName: skuInfo.skuName,
+            price: skuInfo.price,
+            quantity: skuInfo.quantity
+          }
+        })
+      }
 
-    return newOrder
-  })
+      if (couponUserId && discountAmount > 0) {
+        await tx.couponUser.update({
+          where: { id: Number(couponUserId) },
+          data: { status: 'USED', orderId: newOrder.id, usedTime: new Date() }
+        })
+        await tx.coupon.update({
+          where: { id: Number((await tx.couponUser.findUnique({ where: { id: Number(couponUserId) } }))?.couponId) },
+          data: { usedCount: { increment: 1 } }
+        })
+      }
 
-  success(res, order, '订单创建成功')
+      return newOrder
+    })
+
+    success(res, order, '订单创建成功')
+  } catch (err: any) {
+    error(res, err.message || '订单创建失败', 400)
+  }
 }
 
 export const updateOrderStatus = async (req: Request, res: Response) => {
@@ -215,22 +235,9 @@ export const payOrder = async (req: Request, res: Response) => {
     return error(res, '订单状态不允许支付', 400)
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    for (const item of await tx.orderItem.findMany({ where: { orderId: Number(id) } })) {
-      const sku = await tx.productSKU.findUnique({ where: { id: item.skuId } })
-      if (sku!.stock < item.quantity) {
-        throw new Error('库存不足')
-      }
-      await tx.productSKU.update({
-        where: { id: item.skuId },
-        data: { stock: sku!.stock - item.quantity }
-      })
-    }
-
-    return await tx.order.update({
-      where: { id: Number(id) },
-      data: { status: 'PAID', payTime: new Date() }
-    })
+  const updated = await prisma.order.update({
+    where: { id: Number(id) },
+    data: { status: 'PAID', payTime: new Date() }
   })
 
   success(res, { ...updated, statusText: ORDER_STATUS_MAP['PAID'] }, '支付成功')
@@ -295,14 +302,12 @@ export const cancelOrder = async (req: Request, res: Response) => {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    if (order.status === 'PAID') {
-      for (const item of await tx.orderItem.findMany({ where: { orderId: Number(id) } })) {
-        const sku = await tx.productSKU.findUnique({ where: { id: item.skuId } })
-        await tx.productSKU.update({
-          where: { id: item.skuId },
-          data: { stock: sku!.stock + item.quantity }
-        })
-      }
+    for (const item of await tx.orderItem.findMany({ where: { orderId: Number(id) } })) {
+      const sku = await tx.productSKU.findUnique({ where: { id: item.skuId } })
+      await tx.productSKU.update({
+        where: { id: item.skuId },
+        data: { stock: sku!.stock + item.quantity }
+      })
     }
 
     return await tx.order.update({
@@ -329,15 +334,25 @@ export const refundOrder = async (req: Request, res: Response) => {
 
   const refundAmt = refundAmount || order.payAmount
 
-  const updated = await prisma.order.update({
-    where: { id: Number(id) },
-    data: {
-      status: 'CANCELLED',
-      cancelTime: new Date(),
-      refundAmount,
-      refundTime: new Date(),
-      refundReason
+  const updated = await prisma.$transaction(async (tx) => {
+    for (const item of await tx.orderItem.findMany({ where: { orderId: Number(id) } })) {
+      const sku = await tx.productSKU.findUnique({ where: { id: item.skuId } })
+      await tx.productSKU.update({
+        where: { id: item.skuId },
+        data: { stock: sku!.stock + item.quantity }
+      })
     }
+
+    return await tx.order.update({
+      where: { id: Number(id) },
+      data: {
+        status: 'CANCELLED',
+        cancelTime: new Date(),
+        refundAmount,
+        refundTime: new Date(),
+        refundReason
+      }
+    })
   })
 
   success(res, { ...updated, statusText: ORDER_STATUS_MAP['CANCELLED'] }, '退款成功')
