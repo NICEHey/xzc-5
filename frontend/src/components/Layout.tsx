@@ -11,7 +11,8 @@ import {
   LogoutOutlined,
   UserGroupOutlined,
   StarOutlined,
-  GiftOutlined
+  GiftOutlined,
+  MapOutlined
 } from '@ant-design/icons'
 import { useAuth } from '../context/AuthContext'
 import { logout } from '../api/auth'
@@ -26,7 +27,8 @@ const menuItems = [
     label: '用户管理',
     children: [
       { key: '/users', icon: <UserGroupOutlined />, label: '用户列表' },
-      { key: '/user-levels', icon: <StarOutlined />, label: '用户等级' }
+      { key: '/user-levels', icon: <StarOutlined />, label: '用户等级' },
+      { key: '/addresses', icon: <MapOutlined />, label: '配送地址' }
     ]
   },
   {

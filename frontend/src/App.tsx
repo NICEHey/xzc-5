@@ -12,6 +12,7 @@ import CouponList from './pages/CouponList'
 import PromotionList from './pages/PromotionList'
 import RecommendationList from './pages/RecommendationList'
 import Stats from './pages/Stats'
+import Addresses from './pages/Addresses'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { token } = useAuth()
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="promotions" element={<PromotionList />} />
           <Route path="recommendations" element={<RecommendationList />} />
           <Route path="stats" element={<Stats />} />
+          <Route path="addresses" element={<Addresses />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" />} />
       </Routes>

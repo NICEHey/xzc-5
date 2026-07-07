@@ -22,7 +22,8 @@ export const createOrder = (data: {
     skuId: number
     quantity: number
   }[]
-  address: any
+  address?: any
+  addressId?: number
   remark?: string
   couponUserId?: number
 }) => {

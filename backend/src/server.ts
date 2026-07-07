@@ -11,6 +11,7 @@ import productRoutes from './routes/products'
 import orderRoutes from './routes/orders'
 import marketingRoutes from './routes/marketing'
 import statsRoutes from './routes/stats'
+import addressRoutes from './routes/addresses'
 
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -27,6 +28,7 @@ app.use('/api/products', productRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/marketing', marketingRoutes)
 app.use('/api/stats', statsRoutes)
+app.use('/api/addresses', addressRoutes)
 
 app.get('/api/health', (req, res) => {
   res.json({ code: 200, message: 'ok' })

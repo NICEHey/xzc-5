@@ -191,6 +191,20 @@ export interface ProductRecommendation {
   product?: Product
 }
 
+export interface Address {
+  id: number
+  userId: number
+  name: string
+  phone: string
+  province: string
+  city: string
+  district: string
+  detail: string
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 export interface DashboardStats {
   todaySales: number
   todayOrders: number

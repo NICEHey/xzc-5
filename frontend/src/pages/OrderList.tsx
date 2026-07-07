@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Input, Space, Tag, Modal, Form, message, Popconfirm, DatePicker } from 'antd'
-import { SearchOutlined, PackageOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined } from '@ant-design/icons'
-import { getOrderList, payOrder, shipOrder, completeOrder, cancelOrder, refundOrder } from '../api/orders'
-import { Order, PaginationData, OrderStatus } from '../types'
+import { Table, Button, Input, Space, Tag, Modal, Form, message, Popconfirm, DatePicker, Select, Switch } from 'antd'
+import { SearchOutlined, PackageOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, PlusOutlined } from '@ant-design/icons'
+import { getOrderList, payOrder, shipOrder, completeOrder, cancelOrder, refundOrder, createOrder } from '../api/orders'
+import { getUserAddresses } from '../api/addresses'
+import { Order, PaginationData, OrderStatus, Address } from '../types'
 
 const STATUS_MAP: Record<OrderStatus, { label: string; color: string }> = {
   PENDING_PAY: { label: '待付款', color: 'orange' },
@@ -20,12 +21,24 @@ export default function OrderList() {
   const [modalVisible, setModalVisible] = useState(false)
   const [shipModalVisible, setShipModalVisible] = useState(false)
   const [refundModalVisible, setRefundModalVisible] = useState(false)
+  const [createModalVisible, setCreateModalVisible] = useState(false)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [addresses, setAddresses] = useState<Address[]>([])
+  const [createForm] = Form.useForm()
   const [form] = Form.useForm()
 
   useEffect(() => {
     fetchOrders()
   }, [])
+
+  const fetchAddresses = async (userId: number) => {
+    try {
+      const response = await getUserAddresses(userId)
+      setAddresses(response.data)
+    } catch (error) {
+      console.error('获取地址列表失败:', error)
+    }
+  }
 
   const fetchOrders = async (page = 1, pageSize = 10) => {
     try {
@@ -104,6 +117,36 @@ export default function OrderList() {
     }
   }
 
+  const handleCreateOrder = () => {
+    createForm.resetFields()
+    setAddresses([])
+    setCreateModalVisible(true)
+  }
+
+  const handleUserIdChange = async (userId: number) => {
+    await fetchAddresses(userId)
+  }
+
+  const handleCreateSubmit = async (values: any) => {
+    try {
+      const orderData = {
+        userId: values.userId,
+        items: values.items.map((item: any) => ({
+          skuId: item.skuId,
+          quantity: item.quantity
+        })),
+        addressId: values.addressId,
+        remark: values.remark
+      }
+      await createOrder(orderData)
+      message.success('订单创建成功')
+      setCreateModalVisible(false)
+      fetchOrders()
+    } catch (error) {
+      message.error('订单创建失败')
+    }
+  }
+
   const columns = [
     { title: '订单号', dataIndex: 'orderNo', key: 'orderNo' },
     { title: '用户', dataIndex: 'user', key: 'user', render: (u: any) => u?.username },
@@ -149,6 +192,7 @@ export default function OrderList() {
     <div>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-xl font-bold">订单列表</h2>
+        <Button type="primary" onClick={handleCreateOrder}><PlusOutlined />创建订单</Button>
       </div>
       <div className="flex gap-4 mb-4">
         <Input.Search
@@ -219,6 +263,66 @@ export default function OrderList() {
             <Space>
               <Button type="primary" htmlType="submit">确定退款</Button>
               <Button onClick={() => setRefundModalVisible(false)}>取消</Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title="创建订单"
+        visible={createModalVisible}
+        onCancel={() => setCreateModalVisible(false)}
+        footer={null}
+        width={700}
+      >
+        <Form form={createForm} onFinish={handleCreateSubmit} layout="vertical">
+          <Form.Item name="userId" label="用户ID" rules={[{ required: true, message: '请输入用户ID' }]}>
+            <Input type="number" onChange={(e) => e.target.value && handleUserIdChange(Number(e.target.value))} />
+          </Form.Item>
+          <Form.Item name="addressId" label="配送地址" rules={[{ required: true, message: '请选择配送地址' }]}>
+            <Select placeholder="请先输入用户ID加载地址">
+              {addresses.map((addr) => (
+                <Select.Option key={addr.id} value={addr.id}>
+                  {addr.isDefault && <span className="text-green-500 mr-2">[默认]</span>}
+                  {addr.name} {addr.phone} - {addr.province} {addr.city} {addr.district} {addr.detail}
+                </Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.List name="items">
+            {(fields, { add, remove }) => (
+              <div>
+                {fields.map((field, index) => (
+                  <div key={field.key} className="flex gap-4 mb-2">
+                    <Form.Item
+                      {...field}
+                      name={[field.name, 'skuId']}
+                      label={`商品项 ${index + 1}`}
+                      rules={[{ required: true, message: '请输入SKU ID' }]}
+                    >
+                      <Input type="number" placeholder="SKU ID" />
+                    </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, 'quantity']}
+                      label="数量"
+                      rules={[{ required: true, message: '请输入数量' }]}
+                    >
+                      <Input type="number" placeholder="数量" min={1} />
+                    </Form.Item>
+                    <Button onClick={() => remove(field.name)} className="mt-4">删除</Button>
+                  </div>
+                ))}
+                <Button type="dashed" onClick={() => add()} className="mt-2">添加商品项</Button>
+              </div>
+            )}
+          </Form.List>
+          <Form.Item name="remark" label="备注">
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Form.Item>
+            <Space>
+              <Button type="primary" htmlType="submit">创建订单</Button>
+              <Button onClick={() => setCreateModalVisible(false)}>取消</Button>
             </Space>
           </Form.Item>
         </Form>

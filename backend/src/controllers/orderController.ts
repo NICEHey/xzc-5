@@ -68,7 +68,7 @@ export const getOrderDetail = async (req: Request, res: Response) => {
 }
 
 export const createOrder = async (req: Request, res: Response) => {
-  const { userId, items, address, remark, couponUserId } = req.body
+  const { userId, items, address, addressId, remark, couponUserId } = req.body
 
   if (!userId || !items || !Array.isArray(items) || items.length === 0) {
     return error(res, '用户ID和商品项不能为空', 400)
@@ -77,6 +77,28 @@ export const createOrder = async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({ where: { id: Number(userId) } })
   if (!user) {
     return error(res, '用户不存在', 404)
+  }
+
+  let orderAddress = address
+  if (addressId) {
+    const savedAddress = await prisma.address.findUnique({ where: { id: Number(addressId) } })
+    if (!savedAddress) {
+      return error(res, '地址不存在', 404)
+    }
+    if (savedAddress.userId !== Number(userId)) {
+      return error(res, '无权使用该地址', 403)
+    }
+    orderAddress = {
+      id: savedAddress.id,
+      name: savedAddress.name,
+      phone: savedAddress.phone,
+      province: savedAddress.province,
+      city: savedAddress.city,
+      district: savedAddress.district,
+      detail: savedAddress.detail
+    }
+  } else if (!address) {
+    return error(res, '请提供地址信息或地址ID', 400)
   }
 
   const orderNo = `ORD${Date.now()}${Math.random().toString(36).substring(2, 8).toUpperCase()}`
@@ -148,7 +170,7 @@ export const createOrder = async (req: Request, res: Response) => {
           totalAmount,
           discountAmount,
           payAmount,
-          address: typeof address === 'string' ? JSON.parse(address) : address,
+          address: typeof orderAddress === 'string' ? JSON.parse(orderAddress) : orderAddress,
           remark
         }
       })
