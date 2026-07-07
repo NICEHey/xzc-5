@@ -9,12 +9,22 @@ const PROMOTION_TYPE_MAP: Record<string, { label: string; color: string }> = {
   DISCOUNT: { label: '折扣活动', color: 'orange' }
 }
 
+const checkTimeOverlap = (newStart: Date, newEnd: Date, existingPromotions: Promotion[], excludeId?: number): Promotion[] => {
+  return existingPromotions.filter(p => {
+    if (excludeId !== undefined && p.id === excludeId) return false
+    const existingStart = new Date(p.startTime)
+    const existingEnd = new Date(p.endTime)
+    return newStart < existingEnd && newEnd > existingStart
+  })
+}
+
 export default function PromotionList() {
   const [promotions, setPromotions] = useState<PaginationData<Promotion>>({ list: [], pagination: { page: 1, pageSize: 10, total: 0, totalPages: 0 } })
   const [keyword, setKeyword] = useState('')
   const [modalVisible, setModalVisible] = useState(false)
   const [editingPromotion, setEditingPromotion] = useState<Promotion | null>(null)
   const [form] = Form.useForm()
+  const [overlappingPromotions, setOverlappingPromotions] = useState<Promotion[]>([])
 
   useEffect(() => {
     fetchPromotions()
@@ -36,12 +46,14 @@ export default function PromotionList() {
   const handleAdd = () => {
     setEditingPromotion(null)
     form.resetFields()
+    setOverlappingPromotions([])
     setModalVisible(true)
   }
 
   const handleEdit = (promotion: Promotion) => {
     setEditingPromotion(promotion)
     form.setFieldsValue(promotion)
+    setOverlappingPromotions([])
     setModalVisible(true)
   }
 
@@ -66,8 +78,23 @@ export default function PromotionList() {
       }
       setModalVisible(false)
       fetchPromotions()
-    } catch (error) {
-      message.error('操作失败')
+    } catch (error: any) {
+      message.error(error.response?.data?.message || '操作失败')
+    }
+  }
+
+  const handleFormChange = () => {
+    const values = form.getFieldsValue()
+    const startTime = values.startTime
+    const endTime = values.endTime
+
+    if (startTime && endTime) {
+      const newStart = new Date(startTime)
+      const newEnd = new Date(endTime)
+      const overlaps = checkTimeOverlap(newStart, newEnd, promotions.list, editingPromotion?.id)
+      setOverlappingPromotions(overlaps)
+    } else {
+      setOverlappingPromotions([])
     }
   }
 
@@ -89,6 +116,9 @@ export default function PromotionList() {
     },
     { title: '开始时间', dataIndex: 'startTime', key: 'startTime', render: (d: string) => new Date(d).toLocaleString() },
     { title: '结束时间', dataIndex: 'endTime', key: 'endTime', render: (d: string) => new Date(d).toLocaleString() },
+    { title: '时间范围', key: 'timeRange', render: (_: any, record: Promotion) => (
+      <span className="text-sm text-gray-500">{new Date(record.startTime).toLocaleDateString()} ~ {new Date(record.endTime).toLocaleDateString()}</span>
+    )},
     {
       title: '操作',
       key: 'action',
@@ -134,9 +164,9 @@ export default function PromotionList() {
         visible={modalVisible}
         onCancel={() => setModalVisible(false)}
         footer={null}
-        width={600}
+        width={700}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" onValuesChange={handleFormChange}>
           <Form.Item name="name" label="活动名称" rules={[{ required: true, message: '请输入活动名称' }]}>
             <Input />
           </Form.Item>
@@ -166,9 +196,36 @@ export default function PromotionList() {
               </select>
             </Form.Item>
           )}
+          {promotions.list.length > 0 && (
+            <Form.Item label="已有活动时间范围（供参考）">
+              <div className="border rounded-lg p-3 bg-gray-50 max-h-40 overflow-y-auto">
+                {promotions.list.map(p => (
+                  <div key={p.id} className={`flex justify-between items-center py-2 border-b border-gray-200 last:border-0 ${
+                    editingPromotion?.id === p.id ? 'text-gray-400' : 'text-gray-700'
+                  }`}>
+                    <span>{p.name}</span>
+                    <span className="text-sm">{new Date(p.startTime).toLocaleString()} ~ {new Date(p.endTime).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </Form.Item>
+          )}
+          {overlappingPromotions.length > 0 && (
+            <Form.Item>
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                <p className="text-red-600 font-medium mb-2">⚠️ 时间重叠警告</p>
+                <p className="text-red-500 text-sm">
+                  当前选择的时间范围与以下活动重叠：
+                  {overlappingPromotions.map(p => `「${p.name}」(${new Date(p.startTime).toLocaleDateString()} ~ ${new Date(p.endTime).toLocaleDateString()})`).join('；')}
+                </p>
+              </div>
+            </Form.Item>
+          )}
           <Form.Item>
             <Space>
-              <Button type="primary" htmlType="submit">确定</Button>
+              <Button type="primary" htmlType="submit" disabled={overlappingPromotions.length > 0}>
+                确定
+              </Button>
               <Button onClick={() => setModalVisible(false)}>取消</Button>
             </Space>
           </Form.Item>

@@ -173,14 +173,37 @@ export const createPromotion = async (req: Request, res: Response) => {
     return error(res, '活动名称、开始时间和结束时间不能为空', 400)
   }
 
+  const startDate = new Date(startTime)
+  const endDate = new Date(endTime)
+
+  if (startDate >= endDate) {
+    return error(res, '开始时间必须早于结束时间', 400)
+  }
+
+  const overlappingPromotions = await prisma.promotion.findMany({
+    where: {
+      AND: [
+        { startTime: { lt: endDate } },
+        { endTime: { gt: startDate } }
+      ]
+    }
+  })
+
+  if (overlappingPromotions.length > 0) {
+    const overlapInfo = overlappingPromotions.map(p => 
+      `活动「${p.name}」(${new Date(p.startTime).toLocaleString()} 至 ${new Date(p.endTime).toLocaleString()})`
+    ).join('；')
+    return error(res, `存在时间重叠的活动：${overlapInfo}`, 400)
+  }
+
   const promotion = await prisma.promotion.create({
     data: {
       name,
       type,
       description,
       rules: typeof rules === 'string' ? JSON.parse(rules) : rules,
-      startTime: new Date(startTime),
-      endTime: new Date(endTime)
+      startTime: startDate,
+      endTime: endDate
     }
   })
 
@@ -194,6 +217,32 @@ export const updatePromotion = async (req: Request, res: Response) => {
   const promotion = await prisma.promotion.findUnique({ where: { id: Number(id) } })
   if (!promotion) {
     return error(res, '促销活动不存在', 404)
+  }
+
+  const currentStartTime = startTime ? new Date(startTime) : promotion.startTime
+  const currentEndTime = endTime ? new Date(endTime) : promotion.endTime
+
+  if (currentStartTime >= currentEndTime) {
+    return error(res, '开始时间必须早于结束时间', 400)
+  }
+
+  if (startTime || endTime) {
+    const overlappingPromotions = await prisma.promotion.findMany({
+      where: {
+        AND: [
+          { id: { not: Number(id) } },
+          { startTime: { lt: currentEndTime } },
+          { endTime: { gt: currentStartTime } }
+        ]
+      }
+    })
+
+    if (overlappingPromotions.length > 0) {
+      const overlapInfo = overlappingPromotions.map(p => 
+        `活动「${p.name}」(${new Date(p.startTime).toLocaleString()} 至 ${new Date(p.endTime).toLocaleString()})`
+      ).join('；')
+      return error(res, `存在时间重叠的活动：${overlapInfo}`, 400)
+    }
   }
 
   const updated = await prisma.promotion.update({
