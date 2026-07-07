@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Table, Button, Input, Space, Tag, Modal, Form, message, Popconfirm, DatePicker, Select, Switch } from 'antd'
 import { SearchOutlined, PackageOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, PlusOutlined } from '@ant-design/icons'
-import { getOrderList, payOrder, shipOrder, completeOrder, cancelOrder, refundOrder, createOrder } from '../api/orders'
+import { getOrderList, payOrder, pendingShipOrder, shipOrder, completeOrder, cancelOrder, refundOrder, createOrder } from '../api/orders'
 import { getUserAddresses } from '../api/addresses'
 import { Order, PaginationData, OrderStatus, Address } from '../types'
 
@@ -60,6 +60,16 @@ export default function OrderList() {
       fetchOrders()
     } catch (error) {
       message.error('支付失败')
+    }
+  }
+
+  const handlePendingShip = async (id: number) => {
+    try {
+      await pendingShipOrder(id)
+      message.success('确认发货成功')
+      fetchOrders()
+    } catch (error) {
+      message.error('操作失败')
     }
   }
 
@@ -170,12 +180,15 @@ export default function OrderList() {
             <Button type="primary" onClick={() => handlePay(record.id)}>支付</Button>
           )}
           {record.status === 'PAID' && (
+            <Button type="primary" onClick={() => handlePendingShip(record.id)}>确认发货</Button>
+          )}
+          {record.status === 'PENDING_SHIP' && (
             <Button type="primary" onClick={() => { setSelectedOrder(record); handleShip() }}>发货</Button>
           )}
           {record.status === 'SHIPPED' && (
             <Button onClick={() => handleComplete(record.id)}><CheckCircleOutlined /></Button>
           )}
-          {(record.status === 'PENDING_PAY' || record.status === 'PAID') && (
+          {(record.status === 'PENDING_SHIP' || record.status === 'SHIPPED') && (
             <Popconfirm title="确定取消订单？" onConfirm={() => handleCancel(record.id)}>
               <Button danger><CloseCircleOutlined /></Button>
             </Popconfirm>

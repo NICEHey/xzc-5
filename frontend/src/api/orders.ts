@@ -38,6 +38,10 @@ export const payOrder = (id: number) => {
   return axios.post(`/orders/${id}/pay`)
 }
 
+export const pendingShipOrder = (id: number) => {
+  return axios.post(`/orders/${id}/pending-ship`)
+}
+
 export const shipOrder = (id: number, data: {
   logisticsCompany: string
   trackingNo: string

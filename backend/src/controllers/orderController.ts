@@ -13,10 +13,10 @@ const ORDER_STATUS_MAP: Record<OrderStatus, string> = {
 }
 
 const STATUS_FLOW: Record<OrderStatus, OrderStatus[]> = {
-  PENDING_PAY: ['PAID', 'CANCELLED'],
-  PAID: ['PENDING_SHIP', 'CANCELLED'],
-  PENDING_SHIP: ['SHIPPED'],
-  SHIPPED: ['COMPLETED'],
+  PENDING_PAY: ['PAID'],
+  PAID: ['PENDING_SHIP'],
+  PENDING_SHIP: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['COMPLETED', 'CANCELLED'],
   COMPLETED: [],
   CANCELLED: []
 }
@@ -265,6 +265,26 @@ export const payOrder = async (req: Request, res: Response) => {
   success(res, { ...updated, statusText: ORDER_STATUS_MAP['PAID'] }, '支付成功')
 }
 
+export const pendingShipOrder = async (req: Request, res: Response) => {
+  const { id } = req.params
+
+  const order = await prisma.order.findUnique({ where: { id: Number(id) } })
+  if (!order) {
+    return error(res, '订单不存在', 404)
+  }
+
+  if (order.status !== 'PAID') {
+    return error(res, '订单状态不允许确认发货', 400)
+  }
+
+  const updated = await prisma.order.update({
+    where: { id: Number(id) },
+    data: { status: 'PENDING_SHIP' }
+  })
+
+  success(res, { ...updated, statusText: ORDER_STATUS_MAP['PENDING_SHIP'] }, '确认发货成功')
+}
+
 export const shipOrder = async (req: Request, res: Response) => {
   const { id } = req.params
   const { logisticsCompany, trackingNo } = req.body
@@ -274,7 +294,7 @@ export const shipOrder = async (req: Request, res: Response) => {
     return error(res, '订单不存在', 404)
   }
 
-  if (order.status !== 'PAID') {
+  if (order.status !== 'PAID' && order.status !== 'PENDING_SHIP') {
     return error(res, '订单状态不允许发货', 400)
   }
 
@@ -319,7 +339,7 @@ export const cancelOrder = async (req: Request, res: Response) => {
     return error(res, '订单不存在', 404)
   }
 
-  if (order.status !== 'PENDING_PAY' && order.status !== 'PAID') {
+  if (!['PENDING_SHIP', 'SHIPPED'].includes(order.status)) {
     return error(res, '订单状态不允许取消', 400)
   }
 
